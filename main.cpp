@@ -21,22 +21,46 @@ Expected<std::string> codegenIR(Module &module, unsigned items) {
     LLVMContext &ctx = module.getContext();
     IRBuilder<> B(ctx);
 
-    auto name = "substract";
-    auto returnTy = Type::getInt32Ty(ctx);
-    auto argTy = Type::getInt32Ty(ctx);
-    auto signature = FunctionType::get(returnTy, {argTy, argTy}, false);
+    auto name = "integerDistances";
+    auto intTy = Type::getInt32Ty(ctx);
+    auto intPtrTy = intTy->getPointerTo();
+    auto signature = FunctionType::get(intPtrTy, {intPtrTy, intPtrTy}, false);
     auto linkage = Function::ExternalLinkage;
 
     auto fn = Function::Create(signature, linkage, name, module);
 
     B.SetInsertPoint(BasicBlock::Create(ctx, "entry", fn));
-    //B.CreateRet(ConstantInt::get(returnTy, 999));
     {
         Argument *argX = fn->arg_begin();
         Argument *argY = fn->arg_begin() + 1;
-        Value *diff = B.CreateSub(argX, argY);
-        B.CreateRet(diff);
+        argX->setName("xs_ptr");
+        argY->setName("ys_ptr");
+
+        auto absSig = FunctionType::get(intTy, {intTy}, false);
+        FunctionCallee absFunction = module.getOrInsertFunction("abs", absSig);
+
+        auto allocSig = FunctionType::get(intPtrTy, {intTy}, false);
+        FunctionCallee allocFunction = module.getOrInsertFunction("customIntAllocator", allocSig);
+
+        Value *rs_count = ConstantInt::get(intTy, items);
+        Value *rs_ptr = B.CreateCall(allocFunction, {rs_count}, "rs_ptr");
+
+        for (unsigned int i = 0; i < items; i++) {
+            Value *xi_ptr = B.CreateConstInBoundsGEP1_32(intTy, argX, i, "x_ptr");
+            Value *yi_ptr = B.CreateConstInBoundsGEP1_32(intTy, argY, i, "y_ptr");
+
+            Value *xi = B.CreateLoad(xi_ptr, "x");
+            Value *yi = B.CreateLoad(yi_ptr, "y");
+            Value *difference = B.CreateSub(xi, yi, "diff");
+            Value *absDifference = B.CreateCall(absFunction, {difference}, "dist");
+
+            Value *ri_ptr = B.CreateConstInBoundsGEP1_32(intTy, rs_ptr, i, "ri_ptr");
+            B.CreateStore(absDifference, ri_ptr);
+        }
+
+        B.CreateRet(rs_ptr);
     }
+
     std::string buffer;
     raw_string_ostream es(buffer);
 
@@ -49,7 +73,7 @@ constexpr unsigned arrayElements(T (&)[arrSize]) {
     return arrSize;
 }
 
-int *customIntAllocator(unsigned items) {
+extern "C" int *customIntAllocator(int items) {
     static int memory[100];
     static unsigned allocIdx = 0;
 
@@ -62,19 +86,8 @@ int *customIntAllocator(unsigned items) {
     return block;
 }
 
-std::function<int(int, int)> substract;
+extern "C" int abs(int);
 
-template<size_t arrSize>
-int *integerDistances(const int (&x)[arrSize], int *y) {
-    unsigned items = arrayElements(x);
-    int *results = customIntAllocator(items);
-
-    for(int i = 0; i < items; i++) {
-        results[i] = abs(substract(x[i], y[i]));
-    }
-
-    return results;
-}
 
 int main(int argc, char **argv) {
     InitLLVM X(argc, argv);
@@ -100,7 +113,7 @@ int main(int argc, char **argv) {
     std::string JitedFnName = exitOnError(codegenIR(*M, arrayElements(x)));
     exitOnError(Jit.submitModule(std::move(M), std::move(C)));
 
-    substract = exitOnError(Jit.getFunction<int(int, int)>(JitedFnName));
+    auto integerDistances = exitOnError(Jit.getFunction<int*(int*, int*)>(JitedFnName));
     int *z = integerDistances(x,y);
 
     printf("Integer Distances: %d, %d, %d\n\n", z[0], z[1], z[2]);

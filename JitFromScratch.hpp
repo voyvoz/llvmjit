@@ -1,12 +1,22 @@
 #ifndef LLVMTEST_JITFROMSCRATCH_HPP
 #define LLVMTEST_JITFROMSCRATCH_HPP
-#include <llvm/ExecutionEngine/Orc/LLJIT.h>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/ADT/Triple.h>
 #include <llvm/ExecutionEngine/JITSymbol.h>
+#include <llvm/ExecutionEngine/Orc/LLJIT.h>
+#include <llvm/ExecutionEngine/Orc/Core.h>
+#include <llvm/ExecutionEngine/Orc/IRCompileLayer.h>
+#include <llvm/ExecutionEngine/Orc/IRTransformLayer.h>
+#include <llvm/ExecutionEngine/Orc/RTDyldObjectLinkingLayer.h>
+#include <llvm/IR/DataLayout.h>
+#include <llvm/IR/LLVMContext.h>
+#include <llvm/IR/Module.h>
+#include <llvm/Support/Error.h>
+#include <llvm/Target/TargetMachine.h>
 
-#include <memory>
 #include <functional>
+#include <memory>
+#include <string>
 
 class JitFromScratch {
 public:
@@ -17,7 +27,7 @@ public:
     JitFromScratch &operator=(JitFromScratch &&) = delete;
 
     llvm::DataLayout getDataLayout() const {
-        return LLJIT->getDataLayout();
+        return TM->createDataLayout();
     }
 
     llvm::Error submitModule(std::unique_ptr<llvm::Module> M, std::unique_ptr<llvm::LLVMContext> C);
@@ -32,14 +42,25 @@ public:
     }
 
     const llvm::Triple &getTargetTriple() const {
-        return TT;
+        return TM->getTargetTriple();
     }
 
 private:
     llvm::Expected<llvm::JITTargetAddress> getFunctionAddr(llvm::StringRef Name);
+    std::unique_ptr<llvm::orc::ExecutionSession> ES;
+    std::unique_ptr<llvm::TargetMachine> TM;
 
-    std::unique_ptr<llvm::orc::LLJIT> LLJIT;
-    llvm::Triple TT;
+
+    llvm::orc::RTDyldObjectLinkingLayer ObjLinkingLayer;
+    llvm::orc::IRCompileLayer CompileLayer;
+    std::unique_ptr<llvm::orc::DynamicLibrarySearchGenerator> createHostProcessResolver();
+    std::unique_ptr<llvm::TargetMachine> createTargetMachine(llvm::ExitOnError ExitOnErr);
+
+    llvm::orc::RTDyldObjectLinkingLayer::GetMemoryManagerFunction createMemoryManagerFtor();
+
+    std::string mangle(llvm::StringRef UnmangledName);
+    llvm::Error applyDataLayout(llvm::Module &M);
+
 };
 
 
