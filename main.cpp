@@ -12,10 +12,57 @@
 #include <functional>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/Verifier.h>
+#include <chrono>
 #include "JitFromScratch.hpp"
+#include "Expr.hpp"
 using namespace llvm;
 
 #define DEBUG_TYPE "jitfromscratch"
+
+Expected<std::string> generatedLoop(Module &module, unsigned int times) {
+    LLVMContext &ctx = module.getContext();
+    IRBuilder<> B(ctx);
+    auto name = "generatedLoop";
+    auto intTy = Type::getInt32Ty(ctx);
+    auto signature = FunctionType::get(intTy, {intTy, intTy}, false);
+    auto linkage = Function::ExternalLinkage;
+
+    auto fn = Function::Create(signature, linkage, name, module);
+    auto fnArgs = fn->arg_begin();
+
+    Value* x = fnArgs;
+    Value* y = fnArgs + 1;
+    Value* step = ConstantInt::get(intTy, 50);
+    auto entry = BasicBlock::Create(ctx, "entry", fn);
+    auto ret = BasicBlock::Create(ctx, "return", fn);
+    auto condFalse = BasicBlock::Create(ctx, "condFalse", fn);
+    auto check = BasicBlock::Create(ctx, "check", fn);
+
+    B.SetInsertPoint(entry);
+    AllocaInst *Alloca = B.CreateAlloca(intTy, 0, "i");
+    B.CreateStore(x, Alloca);
+    auto xEquy = B.CreateICmpEQ(x, y, "tmp");
+    B.CreateCondBr(xEquy, ret, condFalse);
+
+    B.SetInsertPoint(check);
+    printf("loop\n");
+    Value *currX = B.CreateLoad(Alloca);
+    auto xEquy3 = B.CreateICmpEQ(currX, y, "tmp");
+    B.CreateCondBr(xEquy3, ret, condFalse);
+
+    B.SetInsertPoint(ret);
+    Value *allc = B.CreateLoad(Alloca);
+    B.CreateRet(allc);
+
+    B.SetInsertPoint(condFalse);
+    Value *curX = B.CreateLoad(Alloca);
+    Value *nextX = B.CreateAdd(curX, step, "nextX");
+    B.CreateStore(nextX, Alloca);
+    auto xEquy2 = B.CreateICmpEQ(nextX, y, "tmp");
+    B.CreateCondBr(xEquy2, ret, check);
+
+    return name;
+}
 
 Expected<std::string> codegenIR(Module &module, unsigned items) {
     LLVMContext &ctx = module.getContext();
@@ -67,23 +114,13 @@ Expected<std::string> codegenIR(Module &module, unsigned items) {
     return name;
 }
 
+
+
 // Determine the size of a C array at compile-time.
+
 template<typename T, size_t arrSize>
 constexpr unsigned arrayElements(T (&)[arrSize]) {
     return arrSize;
-}
-
-extern "C" int *customIntAllocator(int items) {
-    static int memory[100];
-    static unsigned allocIdx = 0;
-
-    if(allocIdx + items > arrayElements(memory))
-        exit(-1);
-
-    int *block = memory + allocIdx;
-    allocIdx += items;
-
-    return block;
 }
 
 extern "C" int abs(int);
@@ -106,17 +143,33 @@ int main(int argc, char **argv) {
 
     LLVM_DEBUG(dbgs() << "JITing for host target: "<< Jit.getTargetTriple().normalize() << "\n\n");
 
-    auto C = std::make_unique<LLVMContext>();
-    auto M = std::make_unique<Module>("JitFromScratch", *C);
+    //auto C = std::make_unique<LLVMContext>();
+    auto M = std::make_unique<Module>("JitFromScratch", Jit.getContext());
     M->setDataLayout(Jit.getDataLayout());
 
-    std::string JitedFnName = exitOnError(codegenIR(*M, arrayElements(x)));
-    exitOnError(Jit.submitModule(std::move(M), std::move(C)));
+    auto protoExpr = ProtoExpr("Mult", {"x"});
+    auto funcExpr = FunctionExpr(std::make_unique<ProtoExpr>(protoExpr),
+                                 std::make_unique<BinaryExpr>('+',
+                                                              std::make_unique<VariableExpr>(VariableExpr("x")),
+                                                              std::make_unique<NumberExpr>(NumberExpr(5.0))));
+    funcExpr.codegen(*M);
+    //std::string JitedFnName = exitOnError(codegenIR(*M, arrayElements(x)));
+    //std::string loopName = exitOnError(generatedLoop(*M, 100));
+    Jit.addModule(std::move(M));
 
-    auto integerDistances = exitOnError(Jit.getFunction<int*(int*, int*)>(JitedFnName));
-    int *z = integerDistances(x,y);
+    //auto integerDistances = exitOnError(Jit.getFunction<int*(int*, int*)>(JitedFnName));
 
-    printf("Integer Distances: %d, %d, %d\n\n", z[0], z[1], z[2]);
+    //auto start = std::chrono::system_clock::now();
+    //int *z = integerDistances(x,y);
+    //auto end = std::chrono::system_clock::now();
+    //auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
+    //printf("Integer Distances: %d, %d, %d\n\n", z[0], z[1], z[2]);
+    //printf("Total calc time: %d", duration.count());
+
+    //auto genLoop = exitOnError(Jit.getFunction<int(int, int)>(loopName));
+    //auto loopRet = genLoop(50, 1000);
+    auto fct = exitOnError(Jit.getFunction<double(double)>("Mult"));
+    printf("RetValue: %f", fct(44.0));
     return 0;
 }
 //https://github.com/weliveindetail/JitFromScratch

@@ -45,7 +45,14 @@ public:
         return TM->getTargetTriple();
     }
 
+    llvm::LLVMContext &getContext() {
+        return *ctx.getContext();
+    }
+
+    llvm::orc::VModuleKey addModule(std::unique_ptr<llvm::Module> M);
+
 private:
+    llvm::orc::ThreadSafeContext ctx;
     llvm::Expected<llvm::JITTargetAddress> getFunctionAddr(llvm::StringRef Name);
     std::unique_ptr<llvm::orc::ExecutionSession> ES;
     std::unique_ptr<llvm::TargetMachine> TM;
@@ -60,7 +67,7 @@ private:
 
     std::string mangle(llvm::StringRef UnmangledName);
     llvm::Error applyDataLayout(llvm::Module &M);
-
+    std::vector<llvm::orc::VModuleKey> ModuleKeys;
 };
 
 
