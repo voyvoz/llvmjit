@@ -1,7 +1,47 @@
+#include "KaleidoscopeJIT.hpp"
+#include "llvm/ADT/APFloat.h"
+#include "llvm/ADT/STLExtras.h"
+#include "llvm/IR/BasicBlock.h"
+#include "llvm/IR/Constants.h"
+#include "llvm/IR/DerivedTypes.h"
+#include "llvm/IR/Function.h"
+#include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/Instructions.h"
+#include "llvm/IR/LLVMContext.h"
+#include "llvm/IR/LegacyPassManager.h"
+#include "llvm/IR/Module.h"
+#include "llvm/IR/Type.h"
+#include "llvm/IR/Verifier.h"
+#include "llvm/Support/TargetSelect.h"
+#include "llvm/Target/TargetMachine.h"
+#include "llvm/Transforms/InstCombine/InstCombine.h"
+#include "llvm/Transforms/Scalar.h"
+#include "llvm/Transforms/Scalar/GVN.h"
+#include "llvm/Transforms/Utils.h"
+#include <algorithm>
+#include <cassert>
+#include <cctype>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace llvm;
+using namespace llvm::orc;
+
 #include <llvm/ExecutionEngine/ExecutionEngine.h>
 #include <llvm/IR/DataLayout.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
+#include <llvm/IR/LegacyPassManager.h>
+#include <llvm/Transforms/InstCombine/InstCombine.h>
+#include <llvm/Transforms/Scalar.h>
+#include <llvm/Transforms/Scalar/GVN.h>
+#include <llvm/Transforms/Utils.h>
 #include <llvm/Support/CommandLine.h>
 #include <llvm/Support/Debug.h>
 #include <llvm/Support/Error.h>
@@ -14,10 +54,16 @@
 #include <llvm/IR/Verifier.h>
 #include <chrono>
 #include "JitFromScratch.hpp"
+#include "KaleidoscopeJIT.hpp"
 #include "Expr.hpp"
+#include <iostream>
 using namespace llvm;
 
 #define DEBUG_TYPE "jitfromscratch"
+
+extern "C" double getTwenty() {
+    return 20.0;
+}
 
 Expected<std::string> generatedLoop(Module &module, unsigned int times) {
     LLVMContext &ctx = module.getContext();
@@ -141,20 +187,26 @@ int main(int argc, char **argv) {
 
     JitFromScratch Jit(exitOnError);
 
-    LLVM_DEBUG(dbgs() << "JITing for host target: "<< Jit.getTargetTriple().normalize() << "\n\n");
-
     //auto C = std::make_unique<LLVMContext>();
     auto M = std::make_unique<Module>("JitFromScratch", Jit.getContext());
+
     M->setDataLayout(Jit.getDataLayout());
 
-    auto protoExpr = ProtoExpr("Mult", {"x"});
+    auto bin = std::make_unique<BinaryExpr>('+',
+                                            std::make_unique<NumberExpr>(NumberExpr(11.0)),
+                                            std::make_unique<NumberExpr>(NumberExpr(5.0)));
+    auto protoExpr = ProtoExpr("Mult", {"z"});
     auto funcExpr = FunctionExpr(std::make_unique<ProtoExpr>(protoExpr),
                                  std::make_unique<BinaryExpr>('+',
-                                                              std::make_unique<VariableExpr>(VariableExpr("x")),
-                                                              std::make_unique<NumberExpr>(NumberExpr(5.0))));
-    funcExpr.codegen(*M);
+                                                              std::make_unique<NumberExpr>(NumberExpr(11.0)),
+                                                              std::make_unique<VariableExpr>(VariableExpr("z"))));
+    IRBuilder<> Builder(Jit.getContext());
+    funcExpr.codegen(Builder, *M);
     //std::string JitedFnName = exitOnError(codegenIR(*M, arrayElements(x)));
     //std::string loopName = exitOnError(generatedLoop(*M, 100));
+
+    M->print(errs(), nullptr);
+
     Jit.addModule(std::move(M));
 
     //auto integerDistances = exitOnError(Jit.getFunction<int*(int*, int*)>(JitedFnName));
@@ -169,7 +221,7 @@ int main(int argc, char **argv) {
     //auto genLoop = exitOnError(Jit.getFunction<int(int, int)>(loopName));
     //auto loopRet = genLoop(50, 1000);
     auto fct = exitOnError(Jit.getFunction<double(double)>("Mult"));
-    printf("RetValue: %f", fct(44.0));
+    printf("RetValue: %f", fct(5.5));
     return 0;
 }
 //https://github.com/weliveindetail/JitFromScratch

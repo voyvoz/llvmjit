@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.15)
 project(llvmtest)
-
+set(CMAKE_VERBOSE_MAKEFILE ON)
 find_package(LLVM REQUIRED CONFIG)
 message(STATUS "Found LLVM ${LLVM_PACKAGE_VERSION}")
 message(STATUS "Using LLVMConfig.cmake in: ${LLVM_DIR}")
@@ -9,7 +9,9 @@ add_definitions(${LLVM_DEFINITIONS})
 
 set(CMAKE_CXX_STANDARD 14)
 
-add_executable(llvmtest main.cpp JitFromScratch.cpp JitFromScratch.hpp)
+
+add_executable(llvmtest main.cpp JitFromScratch.cpp JitFromScratch.hpp Expr.hpp Expr.cpp GlobalState.hpp KaleidoscopeJIT.hpp)
+
 
 llvm_map_components_to_libnames(llvm_libs
         AggressiveInstCombine
@@ -36,6 +38,7 @@ llvm_map_components_to_libnames(llvm_libs
         MC
         MCDisassembler
         MCParser
+        native
         Object
         OrcJIT
         ProfileData
