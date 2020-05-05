@@ -192,9 +192,6 @@ int main(int argc, char **argv) {
 
     M->setDataLayout(Jit.getDataLayout());
 
-    auto bin = std::make_unique<BinaryExpr>('+',
-                                            std::make_unique<NumberExpr>(NumberExpr(11.0)),
-                                            std::make_unique<NumberExpr>(NumberExpr(5.0)));
     auto protoExpr = ProtoExpr("Mult", {"z"});
     auto funcExpr = FunctionExpr(std::make_unique<ProtoExpr>(protoExpr),
                                  std::make_unique<BinaryExpr>('+',
