@@ -7,13 +7,23 @@ message(STATUS "Using LLVMConfig.cmake in: ${LLVM_DIR}")
 include_directories(${LLVM_INCLUDE_DIRS})
 add_definitions(${LLVM_DEFINITIONS})
 
+
 set(CMAKE_CXX_STANDARD 14)
 
+find_program(CCACHE_FOUND ccache)
+if(CCACHE_FOUND)
+    set_property(GLOBAL PROPERTY RULE_LAUNCH_COMPILE ccache)
+endif(CCACHE_FOUND)
+set(CMAKE_CXX_COMPILER_LAUNCHER ccache)
 
 add_executable(llvmtest main.cpp JitFromScratch.cpp JitFromScratch.hpp Expr.hpp Expr.cpp GlobalState.hpp KaleidoscopeJIT.hpp)
 
 
 llvm_map_components_to_libnames(llvm_libs
+        AllTargetsAsmParsers
+        AllTargetsCodeGens
+        AllTargetsDescs
+        AllTargetsInfos
         AggressiveInstCombine
         Analysis
         AsmParser
@@ -38,6 +48,7 @@ llvm_map_components_to_libnames(llvm_libs
         MC
         MCDisassembler
         MCParser
+        MIRParser
         native
         Object
         OrcJIT
@@ -49,6 +60,7 @@ llvm_map_components_to_libnames(llvm_libs
         Support
         Target
         TransformUtils
+        Vectorize
         X86AsmParser
         X86CodeGen
         X86Desc

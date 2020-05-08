@@ -16,7 +16,9 @@ Function *getFunction(Module &module, std::string name) {
 
 Value *NumberExpr::codegen(IRBuilder<> &Builder, Module &module) {
     LLVMContext &ctx = module.getContext();
-    return ConstantFP::get(ctx, APFloat(this->val_));
+    Value *num = ConstantFP::get(ctx, APFloat(this->val_));
+    num->setName("Number"+std::to_string(this->val_));
+    return num;
 }
 
 Value *VariableExpr::codegen(IRBuilder<> &Builder, Module &module) {
