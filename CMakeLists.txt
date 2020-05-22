@@ -16,7 +16,7 @@ if(CCACHE_FOUND)
 endif(CCACHE_FOUND)
 set(CMAKE_CXX_COMPILER_LAUNCHER ccache)
 
-add_executable(llvmtest main.cpp JitFromScratch.cpp JitFromScratch.hpp Expr.hpp Expr.cpp GlobalState.hpp KaleidoscopeJIT.hpp)
+add_executable(llvmtest main.cpp JitFromScratch.cpp JitFromScratch.hpp Expr.hpp Expr.cpp GlobalState.hpp KaleidoscopeJIT.hpp TestFctPass.hpp VMI.hpp)
 
 
 llvm_map_components_to_libnames(llvm_libs

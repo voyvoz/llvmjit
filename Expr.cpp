@@ -1,4 +1,5 @@
 #include "Expr.hpp"
+#include "TestFctPass.hpp"
 #include <iostream>
 
 static std::map<std::string, AllocaInst*> namedValues_;
@@ -16,7 +17,7 @@ Function *getFunction(Module &module, std::string name) {
 
 Value *NumberExpr::codegen(IRBuilder<> &Builder, Module &module) {
     LLVMContext &ctx = module.getContext();
-    Value *num = ConstantFP::get(ctx, APFloat(this->val_));
+    auto num = ConstantFP::get(ctx, APFloat(this->val_));
     num->setName("Number"+std::to_string(this->val_));
     return num;
 }
@@ -27,7 +28,6 @@ Value *VariableExpr::codegen(IRBuilder<> &Builder, Module &module) {
 
 Value *BinaryExpr::codegen(IRBuilder<> &Builder, Module &module) {
     LLVMContext &ctx = module.getContext();
-
     if(op_ == '=') {
         auto *LHSE = dynamic_cast<VariableExpr*>(lhs_.get());
         if(!LHSE)
@@ -125,11 +125,12 @@ Function *ProtoExpr::codegen(IRBuilder<> &Builder, Module &module) {
 Function *FunctionExpr::codegen(IRBuilder<> &Builder, Module &module) {
     Function* fn = module.getFunction(proto_->getName());
     auto fpm = std::make_unique<legacy::FunctionPassManager>(&module);
-    fpm->add(createInstructionCombiningPass());
+    /*fpm->add(createInstructionCombiningPass());
     fpm->add(createPromoteMemoryToRegisterPass());
     fpm->add(createReassociatePass());
     fpm->add(createCFGSimplificationPass());
-    fpm->add(createGVNPass());
+    fpm->add(createGVNPass());*/
+    fpm->add(createTestPass());
     fpm->doInitialization();
 
     if(!fn) {
@@ -143,7 +144,11 @@ Function *FunctionExpr::codegen(IRBuilder<> &Builder, Module &module) {
     BasicBlock *BB = BasicBlock::Create(module.getContext(), "entry", fn);
     Builder.SetInsertPoint(BB);
 
+    Type* I = IntegerType::getInt32Ty(module.getContext());
+    ArrayType* arrayType = ArrayType::get(I, 25);
+    AllocaInst* arr_alloc = Builder.CreateAlloca(arrayType);
     namedValues_.clear();
+    namedValues_["array"] = arr_alloc;
     for(Value &arg : fn->args()) {
         AllocaInst *Alloca = CreateEntryBlockAlloca(Builder, module, fn, arg.getName());
         Builder.CreateStore(&arg, Alloca);
