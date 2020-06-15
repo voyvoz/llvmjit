@@ -80,8 +80,6 @@ namespace vmi{
         std::map<std::string, uint32_t*> stack;
     public:
         interpreter() {
-            //regs = new uint32_t*[5];
-
             for(auto & reg : regs) {
                 reg = new uint32_t;
             }

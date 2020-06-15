@@ -21,9 +21,12 @@
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/Verifier.h>
 #include <iostream>
+#include <variant>
+#include "Compiler.hpp"
 
-#include "GlobalState.hpp"
 using namespace llvm;
+
+
 
 class BaseExpr {
 protected:
@@ -38,7 +41,7 @@ class NumberExpr : public BaseExpr {
 public:
     NumberExpr(double val) : val_(val) {
     }
-
+    double getValue() { return val_; }
     Value *codegen(IRBuilder<> &Builder, Module &module) override;
 };
 
@@ -63,10 +66,11 @@ public:
 };
 
 class BinaryExpr : public BaseExpr {
+public:
     char op_;
     std::unique_ptr<BaseExpr> lhs_;
     std::unique_ptr<BaseExpr> rhs_;
-public:
+
     BinaryExpr(char op, std::unique_ptr<BaseExpr> lhs, std::unique_ptr<BaseExpr> rhs) : lhs_(std::move(lhs)),
                                                                                         rhs_(std::move(rhs)), op_(op) {
     }
@@ -138,6 +142,39 @@ public:
     : cond_(std::move(cond)), then_(std::move(thenBlock)), else_(std::move(elseBlock)) {}
 
     Value *codegen(IRBuilder<> &Builder, Module &module) override;
+};
+
+using Expr = std::variant<std::nullptr_t, VariableExpr, NumberExpr, ConstantExpr, BinaryExpr>;
+using Node = std::variant<std::nullopt_t, ProtoExpr, FunctionExpr>;
+using StrVec = std::vector<std::string>;
+using ExprVec = std::vector<Expr>;
+using UPExpr = std::unique_ptr<Expr>;
+using UPNode = std::unique_ptr<Node>;
+
+class ExprVisitor {
+    std::shared_ptr<Compiler> compiler_;
+public:
+    ExprVisitor(std::shared_ptr<Compiler> compiler) : compiler_(compiler) {
+
+    }
+
+    Value *operator()(std::nullptr_t &arg);
+    Value *operator()(VariableExpr &arg);
+
+    Value *operator()(IRBuilder<> &Builder, Module &module, NumberExpr &arg) {
+        return ConstantFP::get(module.getContext(), APFloat(arg.getValue()));
+    }
+};
+
+class FuncVisitor {
+public:
+    FuncVisitor() {
+
+    }
+
+    Function *operator()(std::nullptr_t &arg);
+    Function *operator()(ProtoExpr &arg);
+    Function *operator()(IRBuilder<> &Builder, Module &module, FunctionExpr &arg);
 };
 
 #endif //LLVMTEST_EXPR_HPP

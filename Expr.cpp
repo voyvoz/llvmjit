@@ -3,10 +3,27 @@
 #include <iostream>
 
 static std::map<std::string, AllocaInst*> namedValues_;
+static std::map<std::string, Type*> globalTypes;
 
-static AllocaInst *CreateEntryBlockAlloca(IRBuilder<> Builder, Module &module, Function *fct, const std::string &varName) {
+StructType *getStruct(Module &module) {
+    auto structType = StructType::create(module.getContext(), "struct.st");
+    auto structTypePtr = PointerType::get(structType, 0);
+    structType->setBody({Type::getDoubleTy(module.getContext()), Type::getDoubleTy(module.getContext()), Type::getInt8PtrTy(module.getContext()), structTypePtr}, false);
+    return structType;
+}
+
+template <size_t N>
+std::vector<Value*> getIndex(Module &M, int (&dims)[N]) {
+    std::vector<Value*> idx;
+    for (auto i : dims) {
+        idx.push_back(ConstantInt::get(M.getContext(), APInt(32, i, true)));
+    }
+    return idx;
+}
+
+static AllocaInst *CreateEntryBlockAlloca(IRBuilder<> Builder, Module &module, Function *fct, Type *type, const std::string &varName) {
     IRBuilder<> tmpB(&fct->getEntryBlock(), fct->getEntryBlock().begin());
-    return tmpB.CreateAlloca(Type::getDoubleTy(module.getContext()), 0, varName.c_str());
+    return tmpB.CreateAlloca(type, 0, varName.c_str());
 }
 
 Function *getFunction(Module &module, std::string name) {
@@ -23,7 +40,24 @@ Value *NumberExpr::codegen(IRBuilder<> &Builder, Module &module) {
 }
 
 Value *VariableExpr::codegen(IRBuilder<> &Builder, Module &module) {
-    return Builder.CreateLoad(namedValues_[name_], name_);
+    auto load = Builder.CreateLoad(namedValues_[name_], name_);
+    AllocaInst *Alloca = Builder.CreateAlloca(globalTypes["ParamType1"], 0, "next");
+    int dims[] = {0};
+    std::vector<Value*> indx = getIndex(module, dims);
+    auto* gepInst = Builder.CreateGEP(load, indx);
+    Builder.CreateStore(gepInst, Alloca);
+    auto val = Builder.CreateStructGEP((Builder.CreateLoad(Alloca, "stnext")), 1);
+    val->getType()->dump();
+
+    /*auto str = Builder.CreateLoad(Builder.CreateStructGEP(main, 2), "loadstr");
+    str->getType()->dump();
+    auto printfSig = FunctionType::get(Type::getInt32Ty(module.getContext()), {Type::getInt8PtrTy(module.getContext())}, true);
+    FunctionCallee membFunction = module.getOrInsertFunction("printf", printfSig);
+    //auto x = Builder.CreateCall(membFunction, {str, val});
+    //auto x = Builder.CreateCall(membFunction, {str, val});
+    //x->dump();*/
+
+    return val;
 }
 
 Value *BinaryExpr::codegen(IRBuilder<> &Builder, Module &module) {
@@ -82,7 +116,7 @@ Value *VarExpr::codegen(IRBuilder<> &Builder, Module &module) {
         } else {
             initVal = ConstantFP::get(module.getContext(), APFloat(0.0));
         }
-        AllocaInst *alloca = CreateEntryBlockAlloca(Builder, module, fn, varName);
+        AllocaInst *alloca = CreateEntryBlockAlloca(Builder, module, fn, Type::getDoubleTy(module.getContext()), varName);
         Builder.CreateStore(initVal, alloca);
 
         oldBinding.push_back(namedValues_[varName]);
@@ -110,9 +144,12 @@ Value *CallExpr::codegen(IRBuilder<> &Builder, Module &module) {
     return Builder.CreateCall(calleef, argsV, "calltmp");
 }
 
+
 Function *ProtoExpr::codegen(IRBuilder<> &Builder, Module &module) {
-    std::vector<Type*> Doubles(args_.size(), Type::getDoubleTy(module.getContext()));
-    FunctionType *FT = FunctionType::get(Type::getDoubleTy(module.getContext()), Doubles, false);
+    auto st = getStruct(module)->getPointerTo();
+    globalTypes["ParamType1"] = st;
+    //std::vector<Type*> Doubles(args_.size(), st);
+    FunctionType *FT = FunctionType::get(Type::getDoubleTy(module.getContext()), st, false);
     Function *F = Function::Create(FT, Function::ExternalLinkage, name_, module);
 
     unsigned i = 0;
@@ -122,6 +159,8 @@ Function *ProtoExpr::codegen(IRBuilder<> &Builder, Module &module) {
     return F;
 }
 
+
+
 Function *FunctionExpr::codegen(IRBuilder<> &Builder, Module &module) {
     Function* fn = module.getFunction(proto_->getName());
     auto fpm = std::make_unique<legacy::FunctionPassManager>(&module);
@@ -130,7 +169,7 @@ Function *FunctionExpr::codegen(IRBuilder<> &Builder, Module &module) {
     fpm->add(createReassociatePass());
     fpm->add(createCFGSimplificationPass());
     fpm->add(createGVNPass());*/
-    fpm->add(createTestPass());
+    //fpm->add(createTestPass());
     fpm->doInitialization();
 
     if(!fn) {
@@ -140,18 +179,19 @@ Function *FunctionExpr::codegen(IRBuilder<> &Builder, Module &module) {
     if(!fn) {
         return nullptr;
     }
-
     BasicBlock *BB = BasicBlock::Create(module.getContext(), "entry", fn);
     Builder.SetInsertPoint(BB);
 
     Type* I = IntegerType::getInt32Ty(module.getContext());
-    ArrayType* arrayType = ArrayType::get(I, 25);
-    AllocaInst* arr_alloc = Builder.CreateAlloca(arrayType);
     namedValues_.clear();
-    namedValues_["array"] = arr_alloc;
     for(Value &arg : fn->args()) {
-        AllocaInst *Alloca = CreateEntryBlockAlloca(Builder, module, fn, arg.getName());
-        Builder.CreateStore(&arg, Alloca);
+
+        AllocaInst *Alloca = CreateEntryBlockAlloca(Builder, module, fn, globalTypes["ParamType1"], arg.getName());
+        int dims[] = {0};
+        std::vector<Value*> indx = getIndex(module, dims);
+        auto* gepInst = Builder.CreateGEP(&arg, indx);
+
+        Builder.CreateStore(gepInst, Alloca);
         namedValues_[std::string(arg.getName())] = Alloca;
     }
 

@@ -7,7 +7,7 @@
 #include <llvm/Support/Debug.h>
 #include <llvm/Support/raw_ostream.h>
 #include "JitFromScratch.hpp"
-
+#include <cstdio>
 #define DEBUG_TYPE "jitfromscratch"
 
 using namespace llvm;
@@ -31,6 +31,10 @@ extern "C" int *customIntAllocator(int items) {
     return block;
 }
 
+extern "C" double stsum(st *s) {
+    return s->sum();
+}
+
 
 JitFromScratch::JitFromScratch(ExitOnError ExitOnErr)
         : ES(std::make_unique<ExecutionSession>()),
@@ -47,6 +51,8 @@ JitFromScratch::JitFromScratch(ExitOnError ExitOnErr)
     // Register every symbol that can be accessed from the JIT'ed code.
     M[Mangle("customIntAllocator")] = JITEvaluatedSymbol(
             pointerToJITTargetAddress(&customIntAllocator), JITSymbolFlags());
+    M[Mangle("stsum")] = JITEvaluatedSymbol(
+            pointerToJITTargetAddress(&stsum), JITSymbolFlags());
     ExitOnErr(ES->getJITDylibByName("Main")->define(absoluteSymbols(M)));
 }
 /*
@@ -66,6 +72,7 @@ VModuleKey JitFromScratch::addModule(std::unique_ptr<Module> M) {
     cantFail(CompileLayer.add(*ES->getJITDylibByName("Main"), ThreadSafeModule(std::move(M), ctx)));
     return K;
 }
+
 
 std::unique_ptr<TargetMachine> JitFromScratch::createTargetMachine(llvm::ExitOnError ExitOnErr) {
     auto JTMP = ExitOnErr(JITTargetMachineBuilder::detectHost());

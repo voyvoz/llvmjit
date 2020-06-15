@@ -58,6 +58,7 @@ using namespace llvm::orc;
 #include "Expr.hpp"
 #include <iostream>
 #include "VMI.hpp"
+#include "PoseidonJIT.hpp"
 
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/Triple.h"
@@ -101,14 +102,23 @@ using namespace llvm::orc;
 #include "llvm/Transforms/Utils/Cloning.h"
 #include "llvm/Target/TargetOptions.h"
 #include <map>
+#include "operator.hpp"
+#include "visitor.hpp"
 using namespace llvm;
 
 std::map<std::string, uint16_t> m = {{"fadd", 0x1000}};
 
 #define DEBUG_TYPE "jitfromscratch"
 
+using namespace qalgebra;
 
 int main(int argc, char **argv) {
+    codegen_visitor visitor;
+    auto op = Project(Filter(NodeScan()));
+    op->accept(visitor);
+
+
+
     InitLLVM X(argc, argv);
     ExitOnError exitOnError;
     exitOnError.setBanner("JIT");
@@ -121,10 +131,10 @@ int main(int argc, char **argv) {
     int x[]{0,1,2};
     int y[]{3,1,-1};
 
-    JitFromScratch Jit(exitOnError);
+    PoseidonJIT Jit(exitOnError);
 
-    //auto C = std::make_unique<LLVMContext>();
-    auto M = std::make_unique<Module>("JitFromScratch", Jit.getContext());
+    auto C = std::make_unique<LLVMContext>();
+    auto M = std::make_unique<Module>("JitFromScratch", *C);
 
     M->setDataLayout(Jit.getDataLayout());
 
@@ -136,8 +146,8 @@ int main(int argc, char **argv) {
                                                                                                                         std::make_unique<NumberExpr>(NumberExpr(1239.0)),
                                                                                                                         std::make_unique<NumberExpr>(NumberExpr(24839.0))),
                                                                                            std::make_unique<NumberExpr>(NumberExpr(24839.0))),
-                                                              std::make_unique<VariableExpr>(VariableExpr("z"))));
-    IRBuilder<> Builder(Jit.getContext());
+                                                              std::make_unique<NumberExpr>(NumberExpr(1239.0))));
+    IRBuilder<> Builder(*C);
     auto start = std::chrono::system_clock::now();
     funcExpr.codegen(Builder, *M);
     auto end = std::chrono::system_clock::now();
@@ -151,7 +161,7 @@ int main(int argc, char **argv) {
     std::vector<uint16_t> ops;
 
     start = std::chrono::system_clock::now();
-    for (auto & curFref : M->getFunctionList()) {
+    /*for (auto & curFref : M->getFunctionList()) {
         //errs() << "\nfound function: " << curFref.getName() << " with arguments: " << curFref.arg_size() << "\n";
         for (auto & bRef : curFref.getBasicBlockList()) {
             errs() << ".found block: " << bRef.getInstList().size() << "\n";
@@ -175,23 +185,24 @@ int main(int argc, char **argv) {
                 //vm(op);
             }
         }
-    }
+    }*/
     end = std::chrono::system_clock::now();
     duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
-    printf("Total code execution time in vm: %d\n", duration.count());
+    printf("Total code execution time in vm : %d\n", duration.count());
 
     M->print(errs(), nullptr);
     start = std::chrono::system_clock::now();
     //compileModule(arg, Jit.getContext(), std::move(M));
-    Jit.addModule(std::move(M));
+    exitOnError(Jit.submitModule(std::move(M), std::move(C), 0, true));
     end = std::chrono::system_clock::now();
     duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
     printf("Total code compilation time JIT: %d\n", duration.count());
 
-
+    st next = {999990.0, 5234.0, "value from next is: %f\n", nullptr};
+    st s = {90100.0, 200.0, "value is: %f\n", &next};
     start = std::chrono::system_clock::now();
-    auto fct = exitOnError(Jit.getFunction<double(double)>("Mult"));
-    auto z = fct(5.5);
+    auto fct = exitOnError(Jit.getFunction<double(st*)>("Mult"));
+    auto z = fct(&s);
     end = std::chrono::system_clock::now();
     duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
     printf("Total code execution time: %d\n", duration.count());

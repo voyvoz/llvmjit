@@ -17,6 +17,16 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <iostream>
+
+struct st {
+    double x;
+    double y;
+    std::string str;
+    st *next;
+    double sum() const { return x+y; }
+};
+
 
 class JitFromScratch {
 public:
