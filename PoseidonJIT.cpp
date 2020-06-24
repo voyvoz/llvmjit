@@ -7,7 +7,7 @@
 PoseidonJIT::PoseidonJIT(ExitOnError err, const std::string &cacheDir)
     : ES(std::make_unique<ExecutionSession>()),
     TM(createTargetMachine(err)),
-    ObjCache(std::make_unique<JITObjectCache>("/home/alex/llvm/")),
+    ObjCache(std::make_unique<PJitObjectCache>("/home/alba8561/llvm/test")),
     GDBListener(JITEventListener::createGDBRegistrationListener()),
     ObjLinkingLayer(*ES, createMemoryManagerFtor()),
     CompilerLayer(*ES, ObjLinkingLayer, std::make_unique<SimpleCompiler>(*TM, ObjCache.get())),

@@ -31,6 +31,8 @@
 #include <llvm/IR/LegacyPassManager.h>
 #include <iostream>
 
+#include "PJitObjectCache.hpp"
+
 using namespace llvm;
 using namespace llvm::orc;
 
@@ -163,7 +165,7 @@ class PoseidonJIT {
 
     std::unique_ptr<ExecutionSession> ES;
     std::unique_ptr<TargetMachine> TM;
-    std::unique_ptr<JITObjectCache> ObjCache;
+    std::unique_ptr<PJitObjectCache> ObjCache;
     JITEventListener *GDBListener;
 
     RTDyldObjectLinkingLayer ObjLinkingLayer;
